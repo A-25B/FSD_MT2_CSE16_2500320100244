@@ -6,16 +6,26 @@ const asyncHandler = require("../utils/asyncHandler");
 const HttpError = require("../utils/HttpError");
 
 const router = express.Router();
+const cartFields = ["userName", "productId", "quantity"];
 
-function validateUserId(userId) {
-  if (typeof userId !== "string" || !userId.trim()) {
-    throw new HttpError(400, "userId is required");
+function validateBody(body, allowedFields) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new HttpError(400, "Request body must be a JSON object");
+  }
+  if (Object.keys(body).some((field) => !allowedFields.includes(field))) {
+    throw new HttpError(400, "Request contains an unsupported cart field");
   }
 }
 
-function validateBody(body) {
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    throw new HttpError(400, "Request body must be a JSON object");
+function validateUserName(userName) {
+  if (typeof userName !== "string" || !userName.trim()) {
+    throw new HttpError(400, "userName is required");
+  }
+}
+
+function validateId(id) {
+  if (!mongoose.isValidObjectId(id)) {
+    throw new HttpError(400, "Invalid cart item ID");
   }
 }
 
@@ -31,24 +41,11 @@ function validateQuantity(quantity) {
   }
 }
 
-router.get(
-  "/:userId",
-  asyncHandler(async (req, res) => {
-    validateBody(req.body);
-    validateUserId(req.params.userId);
-    const cart = await Cart.findOne({ userId: req.params.userId }).populate("items.product");
-    if (!cart) {
-      throw new HttpError(404, "Cart not found");
-    }
-    res.json(cart);
-  }),
-);
-
 router.post(
-  "/:userId/items",
+  "/",
   asyncHandler(async (req, res) => {
-    validateBody(req.body);
-    validateUserId(req.params.userId);
+    validateBody(req.body, cartFields);
+    validateUserName(req.body.userName);
     validateProductId(req.body.productId);
     validateQuantity(req.body.quantity);
 
@@ -57,81 +54,78 @@ router.post(
       throw new HttpError(404, "Product not found");
     }
 
-    let cart = await Cart.findOne({ userId: req.params.userId });
-    if (!cart) {
-      cart = new Cart({ userId: req.params.userId, items: [] });
-    }
-    const item = cart.items.find((entry) => entry.product.equals(product._id));
-    const nextQuantity = (item?.quantity || 0) + req.body.quantity;
+    const userName = req.body.userName.trim();
+    const existingItem = await Cart.findOne({ userName, productId: product._id });
+    const nextQuantity = (existingItem?.quantity || 0) + req.body.quantity;
     if (nextQuantity > product.stock) {
       throw new HttpError(409, "Requested quantity exceeds available stock");
     }
-    if (item) {
-      item.quantity = nextQuantity;
-    } else {
-      cart.items.push({ product: product._id, quantity: req.body.quantity });
+
+    const cartItem = existingItem
+      ? await Cart.findOneAndUpdate(
+          { _id: existingItem._id, quantity: existingItem.quantity },
+          { $set: { quantity: nextQuantity } },
+          { new: true, runValidators: true },
+        )
+      : await Cart.create({
+          userName,
+          productId: product._id,
+          quantity: req.body.quantity,
+        });
+
+    if (!cartItem) {
+      throw new HttpError(409, "Cart item changed; retry the request");
     }
-    await cart.save();
-    await cart.populate("items.product");
-    res.status(201).json(cart);
+    await cartItem.populate("productId");
+    res.status(201).json(cartItem);
+  }),
+);
+
+router.get(
+  "/:userName",
+  asyncHandler(async (req, res) => {
+    validateUserName(req.params.userName);
+    const items = await Cart.find({ userName: req.params.userName.trim() })
+      .populate("productId")
+      .sort({ addedAt: 1 });
+    res.json(items);
   }),
 );
 
 router.put(
-  "/:userId/items/:productId",
+  "/:id",
   asyncHandler(async (req, res) => {
-    validateUserId(req.params.userId);
-    validateProductId(req.params.productId);
+    validateBody(req.body, ["quantity"]);
+    validateId(req.params.id);
     validateQuantity(req.body.quantity);
 
-    const product = await Product.findById(req.params.productId);
+    const cartItem = await Cart.findById(req.params.id);
+    if (!cartItem) {
+      throw new HttpError(404, "Cart item not found");
+    }
+
+    const product = await Product.findById(cartItem.productId);
     if (!product) {
       throw new HttpError(404, "Product not found");
     }
     if (req.body.quantity > product.stock) {
       throw new HttpError(409, "Requested quantity exceeds available stock");
     }
-    const cart = await Cart.findOne({ userId: req.params.userId });
-    if (!cart) {
-      throw new HttpError(404, "Cart not found");
-    }
-    const item = cart.items.find((entry) => entry.product.equals(product._id));
-    if (!item) {
-      throw new HttpError(404, "Product is not in the cart");
-    }
-    item.quantity = req.body.quantity;
-    await cart.save();
-    await cart.populate("items.product");
-    res.json(cart);
+
+    cartItem.quantity = req.body.quantity;
+    await cartItem.save();
+    await cartItem.populate("productId");
+    res.json(cartItem);
   }),
 );
 
 router.delete(
-  "/:userId/items/:productId",
+  "/:id",
   asyncHandler(async (req, res) => {
-    validateUserId(req.params.userId);
-    validateProductId(req.params.productId);
-    const cart = await Cart.findOne({ userId: req.params.userId });
-    if (!cart) {
-      throw new HttpError(404, "Cart not found");
-    }
-    const previousLength = cart.items.length;
-    cart.items = cart.items.filter((item) => !item.product.equals(req.params.productId));
-    if (cart.items.length === previousLength) {
-      throw new HttpError(404, "Product is not in the cart");
-    }
-    await cart.save();
-    res.status(204).end();
-  }),
-);
-
-router.delete(
-  "/:userId",
-  asyncHandler(async (req, res) => {
-    validateUserId(req.params.userId);
-    const result = await Cart.deleteOne({ userId: req.params.userId });
-    if (!result.deletedCount) {
-      throw new HttpError(404, "Cart not found");
+    validateId(req.params.id);
+    const cartItem = await Cart.findByIdAndDelete(req.params.id);
+    if (!cartItem) {
+      throw new HttpError(404, "Cart item not found");
     }
     res.status(204).end();
   }),

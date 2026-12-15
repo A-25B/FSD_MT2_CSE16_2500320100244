@@ -5,11 +5,11 @@ REST API built with Node.js, Express, MongoDB, and Mongoose for the FSD Workshop
 ## Features
 
 - Product CRUD with the required product fields and validation.
-- Shopping carts grouped by `userId`, with add, update, remove, and clear operations.
+- Shopping cart items associated with a `userName` and referenced product.
 - Checkout creates an order snapshot, checks stock, and decrements inventory.
 - Consistent JSON errors and appropriate HTTP status codes.
 
-The supplied photos show all Product Management requirements but only the Shopping Cart module heading. Cart and order routes below therefore use a straightforward assumption: each cart belongs to a `userId`; `POST /api/orders` checks out that user's cart.
+The Shopping Cart endpoints follow the supplied Module 2 requirements. The order endpoints use `userName` to check out that user's cart items.
 
 ## Setup
 
@@ -51,20 +51,19 @@ Example:
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| GET | `/api/cart/:userId` | Get a user's cart |
-| POST | `/api/cart/:userId/items` | Add a product (body: `productId`, `quantity`) |
-| PUT | `/api/cart/:userId/items/:productId` | Set item quantity (body: `quantity`) |
-| DELETE | `/api/cart/:userId/items/:productId` | Remove an item |
-| DELETE | `/api/cart/:userId` | Clear the cart |
+| POST | `/api/cart` | Add/update a product (body: `userName`, `productId`, `quantity`) |
+| GET | `/api/cart/:userName` | Retrieve a user's cart items |
+| PUT | `/api/cart/:id` | Update a cart item's quantity (body: `quantity`) |
+| DELETE | `/api/cart/:id` | Remove a cart item |
 
-Cart quantities must be positive integers and cannot exceed available product stock.
+Each cart item stores `userName`, `productId` (a Product reference), `quantity`, and `addedAt`. Quantities must be positive integers and cannot exceed available product stock. Adding a product already in the cart increases its quantity.
 
 ### Orders
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| POST | `/api/orders` | Place an order (body: `{ "userId": "..." }`) from the user's current cart |
-| GET | `/api/orders?userId=...` | List orders, optionally filtered by user |
+| POST | `/api/orders` | Place an order (body: `{ "userName": "..." }`) from the user's current cart |
+| GET | `/api/orders?userName=...` | List orders, optionally filtered by user |
 | GET | `/api/orders/:id` | Get an order by ID |
 
 Orders store a snapshot of product names and prices at checkout, and inventory is decremented when an order is placed.

@@ -14,19 +14,19 @@ router.post(
     if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
       throw new HttpError(400, "Request body must be a JSON object");
     }
-    const { userId } = req.body;
-    if (typeof userId !== "string" || !userId.trim()) {
-      throw new HttpError(400, "userId is required");
+    const { userName } = req.body;
+    if (typeof userName !== "string" || !userName.trim()) {
+      throw new HttpError(400, "userName is required");
     }
 
-    const cart = await Cart.findOne({ userId });
-    if (!cart || cart.items.length === 0) {
+    const cartItems = await Cart.find({ userName: userName.trim() });
+    if (cartItems.length === 0) {
       throw new HttpError(404, "A non-empty cart is required to place an order");
     }
 
     const orderItems = [];
-    for (const item of cart.items) {
-      const product = await Product.findById(item.product);
+    for (const item of cartItems) {
+      const product = await Product.findById(item.productId);
       if (!product) {
         throw new HttpError(409, "A product in the cart is no longer available");
       }
@@ -56,12 +56,12 @@ router.post(
       }
 
       order = await Order.create({
-        userId: userId.trim(),
+        userName: userName.trim(),
         items: orderItems,
         totalAmount: orderItems.reduce((total, item) => total + item.price * item.quantity, 0),
       });
-      const result = await Cart.deleteOne({ _id: cart._id });
-      if (!result.deletedCount) {
+      const result = await Cart.deleteMany({ userName: userName.trim() });
+      if (result.deletedCount !== cartItems.length) {
         throw new HttpError(409, "Cart changed while checkout was being completed");
       }
     } catch (error) {
@@ -82,11 +82,11 @@ router.get(
   "/",
   asyncHandler(async (req, res) => {
     const filter = {};
-    if (req.query.userId !== undefined) {
-      if (typeof req.query.userId !== "string" || !req.query.userId.trim()) {
-        throw new HttpError(400, "userId must be a non-empty string");
+    if (req.query.userName !== undefined) {
+      if (typeof req.query.userName !== "string" || !req.query.userName.trim()) {
+        throw new HttpError(400, "userName must be a non-empty string");
       }
-      filter.userId = req.query.userId.trim();
+      filter.userName = req.query.userName.trim();
     }
     const orders = await Order.find(filter).sort({ createdAt: -1 });
     res.json(orders);

@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const request = require("supertest");
 const app = require("../src/app");
+const Cart = require("../src/models/Cart");
 
 test("product creation requires productName, category, and price", async () => {
   const response = await request(app).post("/api/products").send({
@@ -33,15 +34,30 @@ test("product creation rejects non-positive prices and negative stock", async ()
   assert.match(invalidStock.body.error, /non-negative number/);
 });
 
-test("cart rejects invalid product IDs and non-positive quantities", async () => {
+test("cart item schema stores username, product reference, quantity, and addedAt", () => {
+  assert.equal(Cart.schema.path("userName").instance, "String");
+  assert.equal(Cart.schema.path("productId").options.ref, "Product");
+  assert.equal(Cart.schema.path("quantity").instance, "Number");
+  assert.equal(Cart.schema.path("addedAt").instance, "Date");
+});
+
+test("cart endpoints validate item input and IDs before database access", async () => {
   const invalidProduct = await request(app)
-    .post("/api/cart/customer-1/items")
-    .send({ productId: "not-an-object-id", quantity: 1 });
+    .post("/api/cart")
+    .send({ userName: "customer-1", productId: "not-an-object-id", quantity: 1 });
   const invalidQuantity = await request(app)
-    .post("/api/cart/customer-1/items")
-    .send({ productId: "507f1f77bcf86cd799439011", quantity: 0 });
+    .post("/api/cart")
+    .send({ userName: "customer-1", productId: "507f1f77bcf86cd799439011", quantity: 0 });
+  const invalidItemId = await request(app)
+    .put("/api/cart/not-an-object-id")
+    .send({ quantity: 1 });
+  const invalidDeleteId = await request(app).delete("/api/cart/not-an-object-id");
+  const invalidUserName = await request(app).get("/api/cart/%20");
 
   assert.equal(invalidProduct.status, 400);
   assert.equal(invalidQuantity.status, 400);
   assert.match(invalidQuantity.body.error, /positive integer/);
+  assert.equal(invalidItemId.status, 400);
+  assert.equal(invalidDeleteId.status, 400);
+  assert.equal(invalidUserName.status, 400);
 });

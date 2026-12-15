@@ -27,7 +27,7 @@ const orderItemSchema = new mongoose.Schema(
 
 const orderSchema = new mongoose.Schema(
   {
-    userId: {
+    userName: {
       type: String,
       required: true,
       trim: true,
