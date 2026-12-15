@@ -24,7 +24,7 @@ router.post(
       throw new HttpError(404, "A non-empty cart is required to place an order");
     }
 
-    const orderItems = [];
+    const products = [];
     for (const item of cartItems) {
       const product = await Product.findById(item.productId);
       if (!product) {
@@ -33,8 +33,8 @@ router.post(
       if (product.stock < item.quantity) {
         throw new HttpError(409, `Insufficient stock for ${product.productName}`);
       }
-      orderItems.push({
-        product: product._id,
+      products.push({
+        productId: product._id,
         productName: product.productName,
         price: product.price,
         quantity: item.quantity,
@@ -44,9 +44,9 @@ router.post(
     const decremented = [];
     let order;
     try {
-      for (const item of orderItems) {
+      for (const item of products) {
         const result = await Product.updateOne(
-          { _id: item.product, stock: { $gte: item.quantity } },
+          { _id: item.productId, stock: { $gte: item.quantity } },
           { $inc: { stock: -item.quantity } },
         );
         if (result.modifiedCount !== 1) {
@@ -57,8 +57,8 @@ router.post(
 
       order = await Order.create({
         userName: userName.trim(),
-        items: orderItems,
-        totalAmount: orderItems.reduce((total, item) => total + item.price * item.quantity, 0),
+        products,
+        totalAmount: products.reduce((total, item) => total + item.price * item.quantity, 0),
       });
       const result = await Cart.deleteMany({ userName: userName.trim() });
       if (result.deletedCount !== cartItems.length) {
@@ -69,7 +69,7 @@ router.post(
         await Order.deleteOne({ _id: order._id });
       }
       for (const item of decremented) {
-        await Product.updateOne({ _id: item.product }, { $inc: { stock: item.quantity } });
+        await Product.updateOne({ _id: item.productId }, { $inc: { stock: item.quantity } });
       }
       throw error;
     }
@@ -88,7 +88,7 @@ router.get(
       }
       filter.userName = req.query.userName.trim();
     }
-    const orders = await Order.find(filter).sort({ createdAt: -1 });
+    const orders = await Order.find(filter).sort({ orderDate: -1 });
     res.json(orders);
   }),
 );

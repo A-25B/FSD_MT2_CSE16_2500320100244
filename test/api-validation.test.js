@@ -3,6 +3,7 @@ const test = require("node:test");
 const request = require("supertest");
 const app = require("../src/app");
 const Cart = require("../src/models/Cart");
+const Order = require("../src/models/Order");
 
 test("product creation requires productName, category, and price", async () => {
   const response = await request(app).post("/api/products").send({
@@ -60,4 +61,36 @@ test("cart endpoints validate item input and IDs before database access", async 
   assert.equal(invalidItemId.status, 400);
   assert.equal(invalidDeleteId.status, 400);
   assert.equal(invalidUserName.status, 400);
+});
+
+test("order schema matches Module 3 fields and stores product details", async () => {
+  assert.equal(Order.schema.path("userName").instance, "String");
+  assert.equal(Order.schema.path("products").schema.path("productId").options.ref, "Product");
+  assert.equal(Order.schema.path("totalAmount").instance, "Number");
+  assert.equal(Order.schema.path("orderStatus").instance, "String");
+  assert.equal(Order.schema.path("orderDate").instance, "Date");
+
+  const order = new Order({
+    userName: "customer-1",
+    products: [{
+      productId: "507f1f77bcf86cd799439011",
+      productName: "Desk lamp",
+      price: 24.99,
+      quantity: 2,
+    }],
+    totalAmount: 49.98,
+  });
+  await order.validate();
+  assert.equal(order.orderStatus, "placed");
+  assert.ok(order.orderDate instanceof Date);
+  assert.equal(order.products[0].productName, "Desk lamp");
+});
+
+test("order retrieval rejects malformed IDs and order creation requires a username", async () => {
+  const invalidId = await request(app).get("/api/orders/not-an-object-id");
+  const missingUserName = await request(app).post("/api/orders").send({});
+
+  assert.equal(invalidId.status, 400);
+  assert.equal(missingUserName.status, 400);
+  assert.match(missingUserName.body.error, /userName is required/);
 });

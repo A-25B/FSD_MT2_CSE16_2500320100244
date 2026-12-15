@@ -9,7 +9,7 @@ REST API built with Node.js, Express, MongoDB, and Mongoose for the FSD Workshop
 - Checkout creates an order snapshot, checks stock, and decrements inventory.
 - Consistent JSON errors and appropriate HTTP status codes.
 
-The Shopping Cart endpoints follow the supplied Module 2 requirements. The order endpoints use `userName` to check out that user's cart items.
+The Shopping Cart and Order endpoints follow the supplied Module 2 and Module 3 requirements. Checkout creates an order for the cart items belonging to the supplied `userName`.
 
 ## Setup
 
@@ -62,11 +62,11 @@ Each cart item stores `userName`, `productId` (a Product reference), `quantity`,
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| POST | `/api/orders` | Place an order (body: `{ "userName": "..." }`) from the user's current cart |
-| GET | `/api/orders?userName=...` | List orders, optionally filtered by user |
-| GET | `/api/orders/:id` | Get an order by ID |
+| POST | `/api/orders` | Place a new order from the user's cart (body: `{ "userName": "..." }`) |
+| GET | `/api/orders` | Retrieve all orders (optional `?userName=...` filter) |
+| GET | `/api/orders/:id` | Retrieve an order by ID |
 
-Orders store a snapshot of product names and prices at checkout, and inventory is decremented when an order is placed.
+Orders store `userName`, `products` (product reference, name, price, and quantity), `totalAmount`, `orderStatus` (string, initially `placed`), and `orderDate`. Inventory is decremented when an order is placed.
 
 ### Status codes
 
